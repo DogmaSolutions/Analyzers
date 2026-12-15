@@ -30,6 +30,7 @@ public class DSA050SettingsTests
         Assert.IsTrue(settings.ReportStateTransitions);
         Assert.IsTrue(settings.ReportVolatileFields);
         Assert.IsTrue(settings.SkipInsideLock);
+        Assert.IsTrue(settings.SkipDoubleCheckedLocking);
         Assert.IsTrue(settings.SkipConstructors);
         Assert.IsTrue(settings.RequireSharedAccess);
         Assert.AreEqual(0, settings.ExcludedTypeNamePatterns.Length);
@@ -49,6 +50,7 @@ public class DSA050SettingsTests
             (DSA050Settings.ReportTransitionsKey, "false"),
             (DSA050Settings.ReportVolatileFieldsKey, "false"),
             (DSA050Settings.SkipInsideLockKey, "false"),
+            (DSA050Settings.SkipDoubleCheckedLockingKey, "false"),
             (DSA050Settings.SkipConstructorsKey, "false"),
             (DSA050Settings.RequireSharedAccessKey, "false"),
             (DSA050Settings.ExcludedTypeNamePatternsKey, "*Dto, *Options"),
@@ -63,6 +65,7 @@ public class DSA050SettingsTests
         Assert.IsFalse(settings.ReportStateTransitions);
         Assert.IsFalse(settings.ReportVolatileFields);
         Assert.IsFalse(settings.SkipInsideLock);
+        Assert.IsFalse(settings.SkipDoubleCheckedLocking);
         Assert.IsFalse(settings.SkipConstructors);
         Assert.IsFalse(settings.RequireSharedAccess);
         CollectionAssert.AreEqual(new[] { "*Dto", "*Options" }, settings.ExcludedTypeNamePatterns);

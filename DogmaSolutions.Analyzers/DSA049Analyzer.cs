@@ -100,8 +100,7 @@ namespace DogmaSolutions.Analyzers
         }
 
         /// <summary>
-        /// The members that initialize the field with the double-checked pattern: a <c>lock</c> that writes the field and, inside the lock, tests the field against null
-        /// (the inner check). The outer check and the read that follows are the unlocked reads of the pattern.
+        /// The members that initialize the field with the double-checked pattern: a <c>lock</c> that writes the field and, inside the lock, tests the field again (the inner check). The outer check and the read that follows are the unlocked reads of the pattern.
         /// </summary>
         private static HashSet<SyntaxNode> FindDoubleCheckedMembers(List<DSA049Access> accesses)
         {
@@ -110,7 +109,7 @@ namespace DogmaSolutions.Analyzers
             {
                 foreach (var lockStatement in write.Name.Ancestors().TakeWhile(node => node != write.Member).OfType<LockStatementSyntax>())
                 {
-                    if (accesses.Any(read => !read.IsWrite && read.Member == write.Member && lockStatement.Span.Contains(read.Name.Span) && IsNullTest(read.Name)))
+                    if (accesses.Any(read => !read.IsWrite && read.Member == write.Member && lockStatement.Span.Contains(read.Name.Span) && IsCheckOfTheField(read.Name)))
                         members.Add(write.Member);
                 }
             }
@@ -121,16 +120,22 @@ namespace DogmaSolutions.Analyzers
         private static bool IsPartOfDoubleCheckedLocking(DSA049Access access, HashSet<SyntaxNode>? members) =>
             members != null && !access.IsWrite && access.HeldLocks.Count == 0 && members.Contains(access.Member);
 
-        /// <summary>The field is compared with null: <c>f == null</c>, <c>null != f</c>, <c>f is null</c>, <c>f is not null</c> (through <c>this.</c> or the type too).</summary>
-        private static bool IsNullTest(IdentifierNameSyntax name)
+        /// <summary>
+        /// The field is tested: compared (<c>f == null</c>, <c>f != 0</c>, <c>f == false</c>, <c>f is null</c>), negated (<c>!f</c>) or used as a condition (<c>if (f)</c>),
+        /// written as <c>f</c>, <c>this.f</c> or through the type.
+        /// </summary>
+        private static bool IsCheckOfTheField(IdentifierNameSyntax name)
         {
             SyntaxNode operand = name.Parent is MemberAccessExpressionSyntax member && member.Name == name ? member : name;
+            while (operand.Parent is ParenthesizedExpressionSyntax)
+                operand = operand.Parent;
+
             return operand.Parent switch
             {
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) =>
-                    binary.Left.IsKind(SyntaxKind.NullLiteralExpression) || binary.Right.IsKind(SyntaxKind.NullLiteralExpression),
-                IsPatternExpressionSyntax isPattern => isPattern.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } ||
-                                                       isPattern.Pattern is UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } },
+                BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
+                IsPatternExpressionSyntax => true,
+                PrefixUnaryExpressionSyntax prefix => prefix.IsKind(SyntaxKind.LogicalNotExpression),
+                IfStatementSyntax statement => statement.Condition == operand,
                 _ => false,
             };
         }
