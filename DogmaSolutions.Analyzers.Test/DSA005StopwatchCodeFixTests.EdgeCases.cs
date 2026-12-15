@@ -429,36 +429,7 @@ namespace TestApp
     }
 }";
 
-        var fixedSource = @"
-using System;
-namespace TestApp
-{
-    public class MyClass
-    {
-        private void DoWork() {}
-        private void Log(string msg, DateTime dt) {}
-
-        public void Test()
-        {
-            var utcNow = DateTime.UtcNow;
-            var operationStart = utcNow;
-            DoWork();
-            var operationEnd = utcNow;
-            var elapsed = operationEnd - operationStart;
-            Log(""Started at"", operationStart);
-        }
-    }
-}";
-
-        var test = new CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>.Test();
-        test.TestCode = source;
-        test.FixedCode = fixedSource;
-        test.ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
-        test.CodeActionEquivalenceKey = DSA005Analyzer.DiagnosticId;
-        test.ExpectedDiagnostics.Add(
-            CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>
-                .Diagnostic(DSA005Analyzer.DiagnosticId).WithLocation(0));
-        await test.RunAsync().ConfigureAwait(false);
+        await VerifyNoFixAsync(source).ConfigureAwait(false);
     }
 
     [TestMethod]
@@ -593,34 +564,7 @@ namespace TestApp
     }
 }";
 
-        var fixedSource = @"
-using System;
-namespace TestApp
-{
-    public class MyClass
-    {
-        private void DoWork() {}
-
-        public void Test()
-        {
-            var utcNow = DateTime.UtcNow;
-            var renderStart = utcNow;
-            DoWork();
-            var blended = utcNow;
-            var elapsed = blended - renderStart;
-        }
-    }
-}";
-
-        var test = new CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>.Test();
-        test.TestCode = source;
-        test.FixedCode = fixedSource;
-        test.ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
-        test.CodeActionEquivalenceKey = DSA005Analyzer.DiagnosticId;
-        test.ExpectedDiagnostics.Add(
-            CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>
-                .Diagnostic(DSA005Analyzer.DiagnosticId).WithLocation(0));
-        await test.RunAsync().ConfigureAwait(false);
+        await VerifyNoFixAsync(source).ConfigureAwait(false);
     }
 
     [TestMethod]
@@ -644,34 +588,7 @@ namespace TestApp
     }
 }";
 
-        var fixedSource = @"
-using System;
-namespace TestApp
-{
-    public class MyClass
-    {
-        private void DoWork() {}
-
-        public void Test()
-        {
-            var utcNow = DateTime.UtcNow;
-            var restarted = utcNow;
-            DoWork();
-            var weekend = utcNow;
-            var elapsed = weekend - restarted;
-        }
-    }
-}";
-
-        var test = new CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>.Test();
-        test.TestCode = source;
-        test.FixedCode = fixedSource;
-        test.ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
-        test.CodeActionEquivalenceKey = DSA005Analyzer.DiagnosticId;
-        test.ExpectedDiagnostics.Add(
-            CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>
-                .Diagnostic(DSA005Analyzer.DiagnosticId).WithLocation(0));
-        await test.RunAsync().ConfigureAwait(false);
+        await VerifyNoFixAsync(source).ConfigureAwait(false);
     }
 
     [TestMethod]

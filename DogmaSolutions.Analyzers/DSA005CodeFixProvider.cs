@@ -40,7 +40,8 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
         if (method?.Body != null)
         {
             var expressions = FindMatchingExpressions(method.Body);
-            var hasExtractableGroup = expressions.GroupBy(BuildKey).Any(g => g.Count() >= 2);
+            var extractableGroups = expressions.GroupBy(BuildKey).Where(g => g.Count() >= 2).ToList();
+            var hasExtractableGroup = extractableGroups.Count > 0;
 
             if (hasExtractableGroup)
             {
@@ -80,7 +81,8 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
                     }
                 }
 
-                if (!elapsedTimePairFound)
+                // Collapsing the readings of an interval measurement into one variable would make the interval always zero.
+                if (!elapsedTimePairFound && !extractableGroups.Any(g => g.Count(e => IsPartOfElapsedMeasurement(e, method.Body)) >= 2))
                 {
                     context.RegisterCodeFix(
                         CodeAction.Create(
@@ -184,6 +186,7 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
             CreateStopwatchStartNewExpression,
             CreateElapsedAccessExpression,
             CreateElapsedVarDeclaration,
+            "stopwatch",
             cancellationToken);
 
     private static Task<Document> ReplaceWithGetTimestampAsync(
@@ -196,6 +199,7 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
             CreateGetTimestampExpression,
             CreateGetElapsedTimeExpression,
             CreateGetElapsedTimeVarDeclaration,
+            "startTimestamp",
             cancellationToken);
 
     private static async Task<Document> ReplaceWithTimingPatternAsync(
@@ -204,6 +208,7 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
         Func<ExpressionSyntax> createStartExpression,
         Func<string, ExpressionSyntax> createElapsedExpression,
         Func<string, string, LocalDeclarationStatementSyntax> createElapsedVarDecl,
+        string preferredKeptName,
         CancellationToken cancellationToken)
     {
         var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -224,8 +229,26 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
         var replacements = new Dictionary<SyntaxNode, SyntaxNode>();
         var replaceAnnotations = new List<(SyntaxAnnotation Annotation, string ElapsedVarName, string StartVarName)>();
 
+        var insertAnnotations = new List<(SyntaxAnnotation Annotation, string VarName)>();
+
         foreach (var pair in pairs)
         {
+            if (pair.KeptStartStatement != null)
+            {
+                // The wall-clock variable is used elsewhere: keep it, and time the interval with a separate variable.
+                var timingVarName = ResolveNameConflicts(preferredKeptName, existingNames);
+                existingNames.Add(timingVarName);
+
+                var insertAnnotation = new SyntaxAnnotation("DSA005_insert_" + timingVarName);
+                insertAnnotations.Add((insertAnnotation, timingVarName));
+                replacements[pair.KeptStartStatement] = pair.KeptStartStatement.WithAdditionalAnnotations(insertAnnotation);
+
+                foreach (var sub in pair.Subtractions)
+                    replacements[sub.Expression] = createElapsedExpression(timingVarName);
+
+                continue;
+            }
+
             replacements[pair.StartInitializerExpression] = createStartExpression();
 
             if (pair.EndStatement == null)
@@ -283,6 +306,25 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
                 WithLeadingTrivia(annotatedNode.GetLeadingTrivia()).
                 WithTrailingTrivia(annotatedNode.GetTrailingTrivia());
             newRoot = newRoot.ReplaceNode(annotatedNode, newDecl);
+        }
+
+        foreach (var entry in insertAnnotations)
+        {
+            var annotatedStatement = newRoot.GetAnnotatedNodes(entry.Annotation).FirstOrDefault();
+            if (annotatedStatement == null)
+                continue;
+
+            var timingDeclaration = SyntaxFactory.LocalDeclarationStatement(
+                    SyntaxFactory.VariableDeclaration(
+                        SyntaxFactory.IdentifierName("var"),
+                        SyntaxFactory.SingletonSeparatedList(
+                            SyntaxFactory.VariableDeclarator(entry.VarName).
+                                WithInitializer(SyntaxFactory.EqualsValueClause(createStartExpression()))))).
+                NormalizeWhitespace().
+                WithLeadingTrivia(annotatedStatement.GetLeadingTrivia()).
+                WithTrailingTrivia(annotatedStatement.GetTrailingTrivia());
+
+            newRoot = newRoot.InsertNodesAfter(annotatedStatement, new[] { timingDeclaration });
         }
 
         newRoot = EnsureUsingDirective(newRoot, "System.Diagnostics");
@@ -412,7 +454,8 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
         if (inlineSubtractions.Count == 0)
             return null;
 
-        if (!AreVariablesOnlyUsedInSubtractions(body, startVar.Declarator, null, inlineSubtractions, model))
+        var onlyUsedInSubtractions = AreVariablesOnlyUsedInSubtractions(body, startVar.Declarator, null, inlineSubtractions, model);
+        if (!onlyUsedInSubtractions && startVar.Statement.Parent is not BlockSyntax)
             return null;
 
         usedDeclarators.Add(startVar.Declarator);
@@ -426,7 +469,8 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
             null,
             startVar.DateTimeProperty,
             startVar.TypeName,
-            inlineSubtractions);
+            inlineSubtractions,
+            onlyUsedInSubtractions ? null : startVar.Statement);
     }
 
     private static List<SubtractionMatch> FindSubtractionExpressions(
@@ -489,7 +533,27 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
             }
         }
 
+        foreach (var invocation in body.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Subtract", Expression: MemberAccessExpressionSyntax nowAccess } &&
+                IsDateTimeNowAccess(nowAccess, dateTimeProperty, typeName) &&
+                invocation.ArgumentList.Arguments.Count == 1 &&
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression).Symbol, startSymbol))
+            {
+                bool isAssigned = invocation.Parent is EqualsValueClauseSyntax evc &&
+                                  evc.Parent is VariableDeclaratorSyntax;
+                result.Add(new SubtractionMatch(invocation, isAssigned));
+            }
+        }
+
         return result;
+    }
+
+    private static bool IsDateTimeNowAccess(MemberAccessExpressionSyntax access, string dateTimeProperty, string typeName)
+    {
+        return access.Expression is IdentifierNameSyntax { Identifier.ValueText: "DateTime" or "DateTimeOffset" } type &&
+               type.Identifier.ValueText == typeName &&
+               access.Name?.Identifier.ValueText == dateTimeProperty;
     }
 
     private static bool AreVariablesOnlyUsedInSubtractions(
@@ -643,6 +707,41 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
 
     #region Shared helpers
 
+    /// <summary>
+    /// True when the reading is one end of an interval: it is an operand of a subtraction, or it initializes a local
+    /// variable that is. Two such readings of the same property delimit an interval, and collapsing them would zero it.
+    /// </summary>
+    private static bool IsPartOfElapsedMeasurement(MemberAccessExpressionSyntax reading, BlockSyntax body)
+    {
+        if (IsSubtractionOperand(reading))
+            return true;
+
+        if (reading.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator })
+        {
+            var name = declarator.Identifier.ValueText;
+            return body.DescendantNodes().
+                OfType<IdentifierNameSyntax>().
+                Any(i => i.Identifier.ValueText == name && IsSubtractionOperand(i));
+        }
+
+        return false;
+    }
+
+    private static bool IsSubtractionOperand(ExpressionSyntax operand)
+    {
+        switch (operand.Parent)
+        {
+            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.SubtractExpression):
+                return true;
+            case MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Subtract" } access when access.Expression == operand:
+                return true;
+            case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Subtract" } } } }:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static bool ContainsStartKeyword(string name)
     {
         return StartKeywords.Any(k => ContainsKeywordAtWordBoundary(name, k));
@@ -749,8 +848,10 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
             string endVarName,
             string dateTimeProperty,
             string typeName,
-            List<SubtractionMatch> subtractions)
+            List<SubtractionMatch> subtractions,
+            LocalDeclarationStatementSyntax keptStartStatement = null)
         {
+            KeptStartStatement = keptStartStatement;
             StartDeclarator = startDeclarator;
             EndDeclarator = endDeclarator;
             EndStatement = endStatement;
@@ -771,17 +872,23 @@ public sealed class DSA005CodeFixProvider : CodeFixProvider
         public string DateTimeProperty { get; }
         public string TypeName { get; }
         public List<SubtractionMatch> Subtractions { get; }
+
+        /// <summary>
+        /// Set when the start variable is also used outside the subtractions (for example, it is stored or passed along):
+        /// it is kept as is, and a separate timing variable is added right after its declaration.
+        /// </summary>
+        public LocalDeclarationStatementSyntax KeptStartStatement { get; } // null when the start variable is replaced
     }
 
     private sealed class SubtractionMatch
     {
-        public SubtractionMatch(BinaryExpressionSyntax expression, bool isAssignedToVariable)
+        public SubtractionMatch(ExpressionSyntax expression, bool isAssignedToVariable)
         {
             Expression = expression;
             IsAssignedToVariable = isAssignedToVariable;
         }
 
-        public BinaryExpressionSyntax Expression { get; }
+        public ExpressionSyntax Expression { get; }
         public bool IsAssignedToVariable { get; }
     }
 
