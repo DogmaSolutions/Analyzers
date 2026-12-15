@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace DogmaSolutions.Analyzers
@@ -80,8 +83,12 @@ namespace DogmaSolutions.Analyzers
             var guard = guardedWrites.SelectMany(static access => access.HeldLocks).GroupBy(static name => name).OrderByDescending(static g => g.Count()).ThenBy(static g => g.Key, StringComparer.Ordinal).First().Key;
             var example = guardedWrites.First(access => access.HeldLocks.Contains(guard)).MemberName;
 
+            HashSet<SyntaxNode>? doubleChecked = settings.SkipDoubleCheckedLocking ? FindDoubleCheckedMembers(accesses) : null;
             foreach (var access in accesses.Where(access => !access.HeldLocks.Contains(guard) && !Matches(access.MemberName, settings.ExcludedMemberNamePatterns)))
             {
+                if (IsPartOfDoubleCheckedLocking(access, doubleChecked))
+                    continue;
+
                 var resource = GetResourceName(access, field, settings);
                 if (resource == null)
                     continue;
@@ -90,6 +97,42 @@ namespace DogmaSolutions.Analyzers
                 var message = string.Format(Resources.Culture, Resources.ResourceManager.GetString(resource, Resources.Culture), field.Name, guard, example, held);
                 context.ReportDiagnostic(Diagnostic.Create(_rule, access.Name.GetLocation(), message));
             }
+        }
+
+        /// <summary>
+        /// The members that initialize the field with the double-checked pattern: a <c>lock</c> that writes the field and, inside the lock, tests the field against null
+        /// (the inner check). The outer check and the read that follows are the unlocked reads of the pattern.
+        /// </summary>
+        private static HashSet<SyntaxNode> FindDoubleCheckedMembers(List<DSA049Access> accesses)
+        {
+            var members = new HashSet<SyntaxNode>();
+            foreach (var write in accesses.Where(static access => access.IsWrite && access.HeldLocks.Count > 0 && access.Member != null))
+            {
+                foreach (var lockStatement in write.Name.Ancestors().TakeWhile(node => node != write.Member).OfType<LockStatementSyntax>())
+                {
+                    if (accesses.Any(read => !read.IsWrite && read.Member == write.Member && lockStatement.Span.Contains(read.Name.Span) && IsNullTest(read.Name)))
+                        members.Add(write.Member);
+                }
+            }
+
+            return members;
+        }
+
+        private static bool IsPartOfDoubleCheckedLocking(DSA049Access access, HashSet<SyntaxNode>? members) =>
+            members != null && !access.IsWrite && access.HeldLocks.Count == 0 && members.Contains(access.Member);
+
+        /// <summary>The field is compared with null: <c>f == null</c>, <c>null != f</c>, <c>f is null</c>, <c>f is not null</c> (through <c>this.</c> or the type too).</summary>
+        private static bool IsNullTest(IdentifierNameSyntax name)
+        {
+            SyntaxNode operand = name.Parent is MemberAccessExpressionSyntax member && member.Name == name ? member : name;
+            return operand.Parent switch
+            {
+                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) =>
+                    binary.Left.IsKind(SyntaxKind.NullLiteralExpression) || binary.Right.IsKind(SyntaxKind.NullLiteralExpression),
+                IsPatternExpressionSyntax isPattern => isPattern.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } ||
+                                                       isPattern.Pattern is UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression } } },
+                _ => false,
+            };
         }
 
         private static string GetResourceName(DSA049Access access, IFieldSymbol field, DSA049Settings settings)
