@@ -29,6 +29,7 @@ public class DSA049SettingsTests
         Assert.IsTrue(settings.ReportUnlockedReads);
         Assert.IsTrue(settings.ReportDifferentLocks);
         Assert.IsTrue(settings.InferLocksOfPrivateHelpers);
+        Assert.IsTrue(settings.SkipDoubleCheckedLocking);
         Assert.AreEqual(0, settings.ExcludedTypeNamePatterns.Length);
         Assert.AreEqual(0, settings.ExcludedNamespacePatterns.Length);
         Assert.AreEqual(0, settings.ExcludedBaseTypes.Length);
@@ -45,6 +46,7 @@ public class DSA049SettingsTests
             (DSA049Settings.ReportUnlockedReadsKey, "false"),
             (DSA049Settings.ReportDifferentLocksKey, "false"),
             (DSA049Settings.InferLocksOfPrivateHelpersKey, "false"),
+            (DSA049Settings.SkipDoubleCheckedLockingKey, "false"),
             (DSA049Settings.ExcludedTypeNamePatternsKey, "*Dto, *Options"),
             (DSA049Settings.ExcludedNamespacePatternsKey, "*.Generated"),
             (DSA049Settings.ExcludedBaseTypesKey, "My.Base"),
@@ -56,6 +58,7 @@ public class DSA049SettingsTests
         Assert.IsFalse(settings.ReportUnlockedReads);
         Assert.IsFalse(settings.ReportDifferentLocks);
         Assert.IsFalse(settings.InferLocksOfPrivateHelpers);
+        Assert.IsFalse(settings.SkipDoubleCheckedLocking);
         CollectionAssert.AreEqual(new[] { "*Dto", "*Options" }, settings.ExcludedTypeNamePatterns);
         CollectionAssert.AreEqual(new[] { "*.Generated" }, settings.ExcludedNamespacePatterns);
         CollectionAssert.AreEqual(new[] { "My.Base" }, settings.ExcludedBaseTypes);

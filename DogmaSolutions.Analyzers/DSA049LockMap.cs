@@ -11,8 +11,9 @@ namespace DogmaSolutions.Analyzers
     /// <summary>One access to a field of the type: where it is, what it does, and the locks that are held there.</summary>
     internal sealed class DSA049Access
     {
-        internal DSA049Access(IdentifierNameSyntax name, IFieldSymbol field, bool isWrite, string memberName, ISet<string> heldLocks)
+        internal DSA049Access(IdentifierNameSyntax name, IFieldSymbol field, bool isWrite, string memberName, ISet<string> heldLocks, SyntaxNode? member = null)
         {
+            Member = member;
             Name = name;
             Field = field;
             IsWrite = isWrite;
@@ -28,6 +29,9 @@ namespace DogmaSolutions.Analyzers
 
         /// <summary>The member the access is in.</summary>
         internal string MemberName { get; }
+
+        /// <summary>The declaration of the member the access is in (null for an access outside any member).</summary>
+        internal SyntaxNode? Member { get; }
 
         /// <summary>The names of the locks held where the access is: the <c>lock</c> statements around it, and the ones the callers of its private method hold.</summary>
         internal ISet<string> HeldLocks { get; }
@@ -300,7 +304,7 @@ namespace DogmaSolutions.Analyzers
                 _lockFreeFields.Add(field.Name);
 
             if (!IsOutsideTheProtocol(member))
-                Accesses.Add(new DSA049Access(name, field, IsWrite(access), GetMemberName(member), AddInherited(held, member, model)));
+                Accesses.Add(new DSA049Access(name, field, IsWrite(access), GetMemberName(member), AddInherited(held, member, model), member));
         }
 
         /// <summary>The field of the type the name stands for, when it can be reached by more than one thread: not a constant, not read-only, not thread-static.</summary>
