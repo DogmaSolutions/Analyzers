@@ -547,7 +547,7 @@ namespace TestApp
     }
 
     [TestMethod]
-    public async Task NoStopwatchFix_InlineDateTime_WhenStartUsedElsewhere()
+    public async Task Stopwatch_InlineDateTime_WhenStartUsedElsewhere_KeepsTheStartVariable()
     {
         var source = @"
 using System;
@@ -570,6 +570,7 @@ namespace TestApp
 
         var fixedSource = @"
 using System;
+using System.Diagnostics;
 namespace TestApp
 {
     public class MyClass
@@ -579,24 +580,16 @@ namespace TestApp
 
         public void Test()
         {
-            var utcNow = DateTime.UtcNow;
-            var operationStart = utcNow;
+            var operationStart = DateTime.UtcNow;
+            var stopwatch = Stopwatch.StartNew();
             DoWork();
-            var elapsed = utcNow - operationStart;
+            var elapsed = stopwatch.Elapsed;
             Log(""Started at"", operationStart);
         }
     }
 }";
 
-        var test = new CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>.Test();
-        test.TestCode = source;
-        test.FixedCode = fixedSource;
-        test.ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
-        test.CodeActionEquivalenceKey = DSA005Analyzer.DiagnosticId;
-        test.ExpectedDiagnostics.Add(
-            CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>
-                .Diagnostic(DSA005Analyzer.DiagnosticId).WithLocation(0));
-        await test.RunAsync().ConfigureAwait(false);
+        await VerifyStopwatchFixAsync(source, fixedSource).ConfigureAwait(false);
     }
 
     [TestMethod]

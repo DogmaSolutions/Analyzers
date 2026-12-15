@@ -25,6 +25,24 @@ public partial class DSA005StopwatchCodeFixTests
     }
 
 
+    /// <summary>
+    /// Asserts that the plain extraction is NOT offered: extracting the readings of an interval into one variable would
+    /// make the measured interval always zero. The diagnostic is therefore still reported after the (absent) fix.
+    /// </summary>
+    private static async Task VerifyNoFixAsync(string source)
+    {
+        var diagnostic = CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>
+            .Diagnostic(DSA005Analyzer.DiagnosticId).WithLocation(0);
+        var test = new CSharpCodeFixVerifier<DSA005Analyzer, DSA005CodeFixProvider>.Test();
+        test.TestCode = source;
+        test.FixedCode = source;
+        test.ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
+        test.CodeActionEquivalenceKey = DSA005Analyzer.DiagnosticId;
+        test.ExpectedDiagnostics.Add(diagnostic);
+        test.FixedState.ExpectedDiagnostics.Add(diagnostic);
+        await test.RunAsync().ConfigureAwait(false);
+    }
+
     [TestMethod]
     public async Task TwoVars_StartEnd_AssignedSubtraction_UtcNow()
     {

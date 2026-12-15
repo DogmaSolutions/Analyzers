@@ -14,6 +14,7 @@ namespace DogmaSolutions.Analyzers
         internal const string ReportTransitionsKey = "dotnet_diagnostic.DSA050.report_state_transitions";
         internal const string ReportVolatileFieldsKey = "dotnet_diagnostic.DSA050.report_volatile_fields";
         internal const string SkipInsideLockKey = "dotnet_diagnostic.DSA050.skip_inside_lock";
+        internal const string SkipDoubleCheckedLockingKey = "dotnet_diagnostic.DSA050.skip_double_checked_locking";
         internal const string SkipConstructorsKey = "dotnet_diagnostic.DSA050.skip_constructors";
         internal const string RequireSharedAccessKey = "dotnet_diagnostic.DSA050.require_shared_access";
         internal const string ExcludedTypeNamePatternsKey = "dotnet_diagnostic.DSA050.excluded_type_name_patterns";
@@ -32,6 +33,7 @@ namespace DogmaSolutions.Analyzers
             ReportStateTransitions = AnalyzerOptionsReader.ReadBool(options, ReportTransitionsKey, true);
             ReportVolatileFields = AnalyzerOptionsReader.ReadBool(options, ReportVolatileFieldsKey, true);
             SkipInsideLock = AnalyzerOptionsReader.ReadBool(options, SkipInsideLockKey, true);
+            SkipDoubleCheckedLocking = AnalyzerOptionsReader.ReadBool(options, SkipDoubleCheckedLockingKey, true);
             SkipConstructors = AnalyzerOptionsReader.ReadBool(options, SkipConstructorsKey, true);
             RequireSharedAccess = AnalyzerOptionsReader.ReadBool(options, RequireSharedAccessKey, true);
 
@@ -57,6 +59,9 @@ namespace DogmaSolutions.Analyzers
 
         /// <summary>Do not report the code inside a <c>lock</c> statement.</summary>
         internal bool SkipInsideLock { get; }
+
+        /// <summary>Do not report the outer check of the double-checked pattern: <c>if (!f) { lock (l) { if (!f) { f = true; } } }</c>.</summary>
+        internal bool SkipDoubleCheckedLocking { get; }
 
         /// <summary>Do not report the code of a constructor.</summary>
         internal bool SkipConstructors { get; }

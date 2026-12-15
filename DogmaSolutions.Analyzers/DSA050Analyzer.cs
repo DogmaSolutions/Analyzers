@@ -72,6 +72,9 @@ namespace DogmaSolutions.Analyzers
             if (field == null)
                 return;
 
+            if (settings.SkipDoubleCheckedLocking && IsOuterCheckOfDoubleCheckedLocking(statement, condition.Name))
+                return;
+
             var claim = FindClaim(statement, condition, field, context);
             if (claim == null || !IsKindEnabled(claim.Value.Kind, settings))
                 return;
@@ -103,6 +106,21 @@ namespace DogmaSolutions.Analyzers
         }
 
         // ---- the claim: the field is tested, then changed to another value ------------------------------------------
+
+        /// <summary>
+        /// The outer check of the double-checked pattern: the branch takes a <c>lock</c> whose body tests the same field again (the inner check) before changing it.
+        /// The change is then decided under the lock, and the outer test is only a cheap shortcut.
+        /// </summary>
+        private static bool IsOuterCheckOfDoubleCheckedLocking(IfStatementSyntax statement, string name)
+        {
+            foreach (var node in statement.Statement.DescendantNodes(static node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)))
+            {
+                if (node is LockStatementSyntax lockStatement && lockStatement.Statement.DescendantNodesAndSelf().OfType<IfStatementSyntax>().Any(inner => DSA050Condition.TryParse(inner.Condition)?.Name == name))
+                    return true;
+            }
+
+            return false;
+        }
 
         private static bool AssignsTheName(IfStatementSyntax statement, string name) =>
             ContainsAssignmentTo(statement.Statement, name) || (statement.Else != null && ContainsAssignmentTo(statement.Else, name));
